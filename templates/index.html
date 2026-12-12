@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#ffffff">
+    <title>Chat</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script defer src="/static/app.js"></script>
+  </head>
+  <body>
+    <header class="navbar">
+      <a class="navbar-brand" href="/" aria-label="Fund Assistant home">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M4 17 10 11l4 4 6-8"/><path d="M14 7h6v6"/></svg>
+        </span>
+        <span>Fund Assistant</span>
+      </a>
+    </header>
+    <main class="chat">
+      <div class="messages" id="messages" aria-live="polite" aria-relevant="additions text">
+        {% for item in history %}
+          <article class="message message-{{ item.role }}">
+            {% if item.role == "assistant" %}
+              <span class="message-avatar assistant-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v2"/><rect x="4" y="6" width="16" height="15" rx="4"/><path d="M9 12h.01M15 12h.01M9 16h6M2 12v4m20-4v4"/></svg></span>
+            {% else %}
+              <span class="message-avatar user-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>
+            {% endif %}
+            <div class="message-content">
+              <div class="message-text">{% if item.role == "assistant" %}{{ item.html|safe }}{% else %}{{ item.text }}{% endif %}</div>
+              {% if item.role == "assistant" and item.response_seconds is defined %}
+                <div class="response-time">Response time: {{ "%.1f"|format(item.response_seconds) }} s</div>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+      <template id="welcome-template">
+        <article class="message message-assistant welcome-message">
+          <span class="message-avatar assistant-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v2"/><rect x="4" y="6" width="16" height="15" rx="4"/><path d="M9 12h.01M15 12h.01M9 16h6M2 12v4m20-4v4"/></svg></span>
+          <div class="message-content">
+            <div class="message-text">
+              <p>Hi! I’m your mutual fund assistant. I can help you explore options that fit your needs.</p>
+              <p>To get started, tell me your goal, time horizon, investment amount (SIP or lump sum), and comfort with risk. Share whatever you know, and I’ll ask if anything important is missing.</p>
+              <div class="welcome-example">
+                <span class="welcome-example-label">For example</span>
+                <p>“I want to invest ₹10,000 per month for 5 years with moderate risk.”</p>
+                <button class="welcome-action" type="button" data-prompt="I want to invest ₹10,000 per month for 5 years with moderate risk.">
+                  Use example
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </template>
+      <form class="composer" id="chat-form">
+        <button class="icon-button" id="reset-button" type="button" aria-label="New chat" title="New chat">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M19 12a7 7 0 1 1-2-5"/></svg>
+        </button>
+        <label class="sr-only" for="message-input">Message</label>
+        <textarea id="message-input" name="message" rows="1" maxlength="4000" placeholder="Message…" required></textarea>
+        <button class="icon-button voice-button" id="voice-button" type="button" aria-label="Start voice mode" title="Start voice mode">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg>
+        </button>
+        <button class="icon-button send-button" id="send-button" type="submit" aria-label="Send message" title="Send message">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg>
+        </button>
+      </form>
+    </main>
+  </body>
+</html>

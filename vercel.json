@@ -1,0 +1,9 @@
+{
+  "functions": {
+    "app.py": {
+      "maxDuration": 60,
+      "includeFiles": "{kb_out/chunks.jsonl,templates/**}",
+      "excludeFiles": "{tests/**,icici-funds.pdf}"
+    }
+  }
+}

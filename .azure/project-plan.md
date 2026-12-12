@@ -1,6 +1,6 @@
 # Project Plan
 
-**Status**: Planning
+**Status**: Approved
 **Created**: 2026-12-12
 **Mode**: AUGMENT
 
@@ -161,13 +161,13 @@ Chat state: `Streaming Gemini recommendation…`
 | 1 | GET | `/api/health` | Health and knowledge-base readiness | — | `{ "status": "ok", "fundCount": 0, "knowledgeBase": "ready" }` | 200, 503 |
 | 2 | POST | `/api/chat` | Update the session profile and stream a Gemini-backed recommendation | `{ "message": "string" }` | Server-Sent Events with text and profile/status events | 200, 400, 503 |
 | 3 | POST | `/api/reset` | Clear the current browser session's profile and chat history | — | `{ "reset": true }` | 200 |
-| 4 | GET | `/` | Serve the React SPA shell | — | HTML application shell | 200 |
+| 4 | GET | `/` | Render the Jinja2 chat page from Flask | — | Server-rendered HTML with Flask-served static assets | 200 |
 
 ---
 
 ## 9. Next Steps
 
 1. Run **azure-project-scaffold** to execute this plan
-2. Run **azure-project-integrate** to wire the React frontend to live Flask data and smoke-test the assistant routes
+2. Verify the Flask-rendered chat page, streamed chat route, profile updates, and reset behavior against the existing assistant
 3. Run **azure-debug-plan** → **azure-debug-generate** for Docker emulators and VS Code debugging
 4. Run the **azure-deploy** agent when ready; it uses **azure-app-onboard** for architecture, cost estimation, IaC generation, provisioning, and health verification
