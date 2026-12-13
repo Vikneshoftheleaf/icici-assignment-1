@@ -203,6 +203,8 @@ def test_citations_render_only_for_known_chunks_and_open_from_the_source_route(m
     assert "Sources" in page
     assert source.status_code == 200
     assert source.json["text"] == "Scheme: 1y 9.0%, 3y 12.0%."
+    encoded_source_id = source_id.replace(":", "%253A")
+    assert client.get(f"/api/sources/{encoded_source_id}").status_code == 200
     assert client.get("/api/sources/not-loaded").status_code == 404
 
 

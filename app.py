@@ -13,6 +13,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Any
+from urllib.parse import unquote
 
 from a2wsgi import WSGIMiddleware
 from flask import Flask, Response, jsonify, render_template, request, session, stream_with_context
@@ -303,6 +304,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
 
     @app.get("/api/sources/<source_id>")
     def source(source_id: str):
+        source_id = unquote(source_id)
         item = sources.get(source_id)
         if item is None:
             return jsonify(error="Source not found."), 404
