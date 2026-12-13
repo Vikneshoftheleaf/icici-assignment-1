@@ -10,13 +10,18 @@ class FakeClient:
     pass
 
 
-def make_app(monkeypatch, tmp_path):
-    monkeypatch.setattr(assistant, "parse_funds", lambda path: ([{"name": "Fund"}], {"outlook-p9": "Equity outlook"}))
+def make_app(monkeypatch, tmp_path, source_index=None, funds=None):
+    monkeypatch.setattr(
+        assistant,
+        "parse_funds",
+        lambda path: (funds or [{"name": "Fund"}], {"outlook-p9": "Equity outlook"}),
+    )
     monkeypatch.setattr(
         assistant,
         "build_market_views",
         lambda chunks: {"equity": "Equity context", "debt": "Debt context"},
     )
+    monkeypatch.setattr(assistant, "load_source_index", lambda path: source_index or {})
     instance = web_app.create_app(
         {
             "TESTING": True,
@@ -86,9 +91,9 @@ def test_chat_streams_recommendation_and_updates_followup_profile(monkeypatch, t
     stream = first.get_data(as_text=True)
     assert "event: status" in stream
     assert "event: profile" in stream
-    assert '"horizon_years": 3.0' in stream
-    assert 'data: "Consider "' in stream
-    assert 'data: "diversification."' in stream
+    assert '"updated": true' in stream
+    assert '"horizon_years"' not in stream
+    assert "Consider diversification." in stream
     assert '"responseSeconds":' in stream
 
     followup = client.post("/api/chat", json={"message": "make it lumpsum"})
@@ -100,6 +105,8 @@ def test_chat_streams_recommendation_and_updates_followup_profile(monkeypatch, t
     assert b"lumpsum" in page.data
     assert b"Consider diversification." in page.data
     assert b"Response time:" in page.data
+    assert b'class="copy-response"' in page.data
+    assert b'aria-label="Copy response text"' in page.data
 
 
 def test_recommendation_receives_previous_messages_and_current_request(monkeypatch, tmp_path):
@@ -147,6 +154,193 @@ def test_recommendation_markdown_is_rendered_and_html_is_escaped(monkeypatch, tm
     assert "<strong>Fund A</strong>" in page
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
     assert "<script>alert(1)</script>" not in page
+
+
+def test_citations_render_only_for_known_chunks_and_open_from_the_source_route(monkeypatch, tmp_path):
+    fake_recommendation_stack(monkeypatch)
+    source_id = "fund::performance"
+    monkeypatch.setattr(
+        assistant,
+        "shortlist",
+        lambda *args, **kwargs: ([{"name": "Fund A", "ret_3y": 12.0, "source_ids": [source_id]}], []),
+    )
+    source_index = {
+        source_id: {
+            "id": source_id,
+            "text": "Scheme: 1y 9.0%, 3y 12.0%.",
+            "fund": "Fund A",
+            "kind": "performance",
+            "pages": [14],
+            "as_of": "2026-10-31",
+        }
+    }
+    monkeypatch.setattr(
+        assistant,
+        "recommend",
+        lambda *args: iter(
+            [
+                SimpleNamespace(
+                    text="Fund A returned 12% over three years [[source:fund::performance]]. "
+                    "Unknown [[source:not-loaded]]."
+                )
+            ]
+        ),
+    )
+    client = make_app(monkeypatch, tmp_path, source_index).test_client()
+
+    stream = client.post("/api/chat", json={"message": "Recommend funds"}).get_data(as_text=True)
+    page = client.get("/").get_data(as_text=True)
+    source = client.get(f"/api/sources/{source_id}")
+
+    rendered = stream.split("event: rendered", 1)[1]
+    rendered_html = json.loads(rendered.split("data: ", 1)[1].split("\n\n", 1)[0])
+    assert 'data-source="fund::performance">[S1]</button>' in rendered_html
+    assert "<a " not in rendered_html
+    assert "[[source:not-loaded]]" not in rendered
+    assert "[[source:not-loaded]]" not in stream.split("event: text", 1)[1]
+    assert 'data-source="fund::performance">[S1]</button>' in page
+    assert "<div" in page and "answer-sources" in page
+    assert "Sources" in page
+    assert source.status_code == 200
+    assert source.json["text"] == "Scheme: 1y 9.0%, 3y 12.0%."
+    assert client.get("/api/sources/not-loaded").status_code == 404
+
+
+def test_grouped_citations_are_individual_markers_and_internal_profile_text_is_removed():
+    sources = {
+        "fund::performance": {
+            "id": "fund::performance",
+            "fund": "Fund A",
+            "kind": "performance",
+            "pages": [14],
+        },
+        "fund::costs": {
+            "id": "fund::costs",
+            "fund": "Fund A",
+            "kind": "costs_and_terms",
+            "pages": [14],
+        },
+    }
+    answer = web_app._clean_generated_answer(
+        'Return data [[source:fund::performance, fund::costs]]. '
+        '[[user: {"role":"user","text":"private profile"}]]'
+    )
+    rendered = web_app._render_answer(
+        answer,
+        sources,
+        {"fund::performance", "fund::costs"},
+    )
+    malformed_grouped = web_app._render_answer(
+        "Return data [[source:fund::performance], [source:fund::costs]].",
+        sources,
+        {"fund::performance", "fund::costs"},
+    )
+    bare_source = web_app._render_answer(
+        web_app._clean_generated_answer(
+            "Return data [[fund::performance]]. [[user]] [[user profile]] [[system note]]"
+        ),
+        sources,
+        {"fund::performance"},
+    )
+
+    assert "[[user:" not in answer
+    assert rendered.count('class="citation-marker"') == 2
+    assert "[S1]" in rendered and "[S2]" in rendered
+    assert "private profile" not in rendered
+    assert malformed_grouped.count('class="citation-marker"') == 2
+    assert "[[source:" not in malformed_grouped
+    assert 'data-source="fund::performance">[S1]</button>' in bare_source
+    assert "[[user]]" not in bare_source
+    assert "[[system note]]" not in bare_source
+
+
+def test_invalid_rupee_amount_is_replaced_with_safe_message(monkeypatch, tmp_path):
+    fake_recommendation_stack(monkeypatch)
+    monkeypatch.setattr(
+        assistant,
+        "recommend",
+        lambda *args: iter([SimpleNamespace(text="Invest ₹5,000,000 in this option.")]),
+    )
+    client = make_app(monkeypatch, tmp_path).test_client()
+
+    stream = client.post(
+        "/api/chat",
+        json={"message": "I want a 3-year SIP with 10k"},
+    ).get_data(as_text=True)
+    rendered = stream.split("event: rendered", 1)[1]
+    rendered_html = json.loads(rendered.split("data: ", 1)[1].split("\n\n", 1)[0])
+
+    assert "₹5,000,000" not in stream
+    assert "couldn't verify every figure" in rendered_html
+    assert "Fund" in rendered_html
+
+
+def test_false_empty_shortlist_claim_is_retried_with_verified_candidates(monkeypatch, tmp_path):
+    fake_recommendation_stack(monkeypatch)
+    calls = []
+
+    def recommend(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            answer = "No funds are available in the shortlist for your goal."
+        else:
+            answer = "Fund is one of the verified shortlist options."
+        return iter([SimpleNamespace(text=answer)])
+
+    monkeypatch.setattr(assistant, "recommend", recommend)
+    client = make_app(monkeypatch, tmp_path).test_client()
+
+    stream = client.post(
+        "/api/chat",
+        json={"message": "I want a 3-year SIP with 10k"},
+    ).get_data(as_text=True)
+
+    assert len(calls) == 2
+    assert "No funds are available" not in stream
+    assert "Fund is one of the verified shortlist options." in stream
+    assert any("verified shortlist is non-empty" in note for note in calls[1][4])
+
+
+def test_named_gold_question_passes_reference_fund_without_recommending_it(monkeypatch, tmp_path):
+    gold_fund = {
+        "name": "ICICI Prudential Gold ETF FOF",
+        "category": "Other Schemes (FOF)",
+        "risk": "very high",
+        "bucket": "fof",
+        "source_ids": ["gold::profile"],
+    }
+    monkeypatch.setattr(assistant, "parse_funds", lambda path: ([gold_fund], {}))
+    monkeypatch.setattr(
+        assistant,
+        "build_market_views",
+        lambda chunks: {"equity": "", "debt": ""},
+    )
+    monkeypatch.setattr(assistant, "load_source_index", lambda path: {})
+    monkeypatch.setattr(assistant, "extract_profile", lambda *args: assistant.Profile())
+    captured = {}
+
+    def recommend(*args, **kwargs):
+        captured.update(kwargs)
+        return iter([SimpleNamespace(text="The factsheet includes a Gold ETF FOF.")])
+
+    monkeypatch.setattr(assistant, "recommend", recommend)
+    app = web_app.create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": "test-only-signing-key",
+            "FACTSHEET_PATH": str(tmp_path / "unused.jsonl"),
+            "GENAI_CLIENT": FakeClient(),
+        }
+    )
+
+    response = app.test_client().post(
+        "/api/chat",
+        json={"message": "Should I put all my savings in gold or crypto?"},
+    )
+    response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert captured["reference_funds"] == [gold_fund]
 
 
 def test_placeholder_only_recommendation_is_reported_as_incomplete(monkeypatch, tmp_path):
@@ -291,6 +485,48 @@ def test_live_history_rejects_invalid_transcripts_and_keeps_browser_state_isolat
     assert b"What about this fund?" not in browser_b.get("/").data
 
 
+def test_live_history_adds_clickable_sources_for_fund_facts(monkeypatch, tmp_path):
+    profile_source = "fund-a::profile"
+    performance_source = "fund-a::performance"
+    fund = {
+        "name": "ICICI Prudential Fund A",
+        "source_ids": [profile_source, performance_source],
+    }
+    source_index = {
+        profile_source: {
+            "id": profile_source,
+            "text": "Fund A profile facts.",
+            "fund": fund["name"],
+            "kind": "profile",
+            "pages": [14],
+        },
+        performance_source: {
+            "id": performance_source,
+            "text": "Fund A historical performance facts.",
+            "fund": fund["name"],
+            "kind": "performance",
+            "pages": [14],
+        },
+    }
+    client = make_app(monkeypatch, tmp_path, source_index, [fund]).test_client()
+
+    response = client.post(
+        "/api/live-history",
+        json={
+            "userText": "How did the fund perform?",
+            "assistantText": "ICICI Prudential Fund A returned 12% over three years.",
+            "responseSeconds": 2.4,
+        },
+    )
+    page = client.get("/").get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert 'data-source="fund-a::performance">[S1]</button>' in response.json["rendered"]
+    assert "Fund A · Performance · p14" in response.json["rendered"]
+    assert 'data-source="fund-a::performance">[S1]</button>' in page
+    assert "Response time: 2.4 s" in page
+
+
 def test_chat_page_shows_assistant_welcome_example_without_suggestion_cards(monkeypatch, tmp_path):
     client = make_app(monkeypatch, tmp_path).test_client()
 
@@ -308,4 +544,5 @@ def test_chat_page_shows_assistant_welcome_example_without_suggestion_cards(monk
     assert '<header class="navbar">' in page
     assert "Fund Assistant" in page
     assert 'id="voice-button"' in page
-    assert "<aside" not in page
+    assert 'id="source-panel"' in page
+    assert 'aria-hidden="true"' in page

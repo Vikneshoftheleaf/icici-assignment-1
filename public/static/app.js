@@ -6,6 +6,14 @@
   const resetButton = document.querySelector("#reset-button");
   const voiceButton = document.querySelector("#voice-button");
   const welcomeTemplate = document.querySelector("#welcome-template");
+  const sourcePanel = document.querySelector("#source-panel");
+  const sourceOverlay = document.querySelector("#source-overlay");
+  const sourceClose = document.querySelector("#source-close");
+  const sourceTitle = document.querySelector("#source-title");
+  const sourceMeta = document.querySelector("#source-meta");
+  const sourceText = document.querySelector("#source-text");
+  const sourceError = document.querySelector("#source-error");
+  const defaultInputPlaceholder = input.placeholder;
   const microphoneIcon = voiceButton.innerHTML;
   const stopIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
   const avatarIcons = {
@@ -42,6 +50,7 @@
     sendButton.disabled = busy;
     resetButton.disabled = busy;
     input.disabled = busy;
+    input.placeholder = active ? "Listening..." : defaultInputPlaceholder;
   }
 
   function showWelcome() {
@@ -79,6 +88,85 @@
     responseTime.textContent = `Response time: ${seconds.toFixed(1)} s`;
     messageContent.append(responseTime);
   }
+
+  async function copyResponseText(button, messageText) {
+    const text = messageText.innerText.trim();
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.append(textarea);
+        textarea.select();
+        if (!document.execCommand("copy")) throw new Error("Copy command failed.");
+        textarea.remove();
+      }
+      button.textContent = "Copied";
+      button.dataset.state = "success";
+    } catch {
+      button.textContent = "Copy failed";
+      button.dataset.state = "error";
+    }
+    window.setTimeout(() => {
+      button.textContent = "Copy";
+      button.dataset.state = "";
+    }, 1800);
+  }
+
+  function appendCopyButton(messageText) {
+    const messageContent = messageText.parentElement;
+    if (!messageContent || messageContent.querySelector(".copy-response")) return;
+    const copyButton = document.createElement("button");
+    copyButton.className = "copy-response";
+    copyButton.type = "button";
+    copyButton.textContent = "Copy";
+    copyButton.setAttribute("aria-label", "Copy response text");
+    messageContent.append(copyButton);
+  }
+
+  function closeSource() {
+    sourcePanel.classList.remove("is-open");
+    sourcePanel.setAttribute("aria-hidden", "true");
+    sourceOverlay.hidden = true;
+    document.body.classList.remove("source-open");
+  }
+
+  async function openSource(sourceId) {
+    sourceTitle.textContent = "Loading source…";
+    sourceMeta.textContent = "";
+    sourceText.textContent = "";
+    sourceError.hidden = true;
+    sourceOverlay.hidden = false;
+    sourcePanel.classList.add("is-open");
+    sourcePanel.setAttribute("aria-hidden", "false");
+    document.body.classList.add("source-open");
+    sourceClose.focus();
+    try {
+      const response = await fetch(`/api/sources/${encodeURIComponent(sourceId)}`);
+      const source = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(source.error || "Could not load this source.");
+      sourceTitle.textContent = source.fund || "Factsheet source";
+      const kind = (source.kind || "factsheet").replaceAll("_", " ");
+      const pages = source.pages?.length ? `Page ${source.pages.join(", ")}` : "Page unavailable";
+      const date = source.as_of ? `Data as of ${source.as_of}` : "Date unavailable";
+      sourceMeta.textContent = `${kind} · ${pages} · ${date}`;
+      sourceText.textContent = source.text || "This source has no text.";
+    } catch (error) {
+      sourceTitle.textContent = "Source unavailable";
+      sourceError.textContent = error.message || "Could not load this source.";
+      sourceError.hidden = false;
+    }
+  }
+
+  sourceClose.addEventListener("click", closeSource);
+  sourceOverlay.addEventListener("click", closeSource);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && sourcePanel.classList.contains("is-open")) closeSource();
+  });
 
   showWelcome();
 
@@ -167,7 +255,10 @@
       typingIndicator.remove();
       assistantMessage.textContent = error.message || "Something went wrong. Please try again.";
     } finally {
-      if (completed && !failed) appendResponseTime(assistantMessage, responseSeconds);
+      if (completed && !failed) {
+        appendResponseTime(assistantMessage, responseSeconds);
+        appendCopyButton(assistantMessage);
+      }
       sendButton.disabled = false;
       resetButton.disabled = false;
       input.disabled = false;
@@ -184,6 +275,19 @@
   });
 
   messages.addEventListener("click", (event) => {
+    const copyButton = event.target.closest(".copy-response");
+    if (copyButton) {
+      const messageText = copyButton.parentElement?.querySelector(".message-text");
+      if (messageText) void copyResponseText(copyButton, messageText);
+      return;
+    }
+    const sourceLink = event.target.closest("[data-source]");
+    if (sourceLink) {
+      event.preventDefault();
+      const sourceId = sourceLink.dataset.source;
+      void openSource(sourceId);
+      return;
+    }
     const button = event.target.closest("[data-prompt]");
     if (!button || sendButton.disabled) return;
     sendMessage(button.dataset.prompt);
@@ -238,6 +342,7 @@
     const userText = liveUserText.trim();
     const assistantText = (liveAssistantText || liveAssistantFallback).trim();
     const responseSeconds = liveResponseSeconds;
+    const assistantMessage = liveAssistantMessage;
     liveUserText = "";
     liveAssistantText = "";
     liveAssistantFallback = "";
@@ -253,7 +358,12 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userText, assistantText, responseSeconds }),
       });
-      if (!response.ok) throw new Error("Voice transcript could not be saved.");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Voice transcript could not be saved.");
+      if (assistantMessage && typeof result.rendered === "string") {
+        assistantMessage.innerHTML = result.rendered;
+        appendCopyButton(assistantMessage);
+      }
     } catch (error) {
       appendMessage("assistant", error.message || "Voice transcript could not be saved.");
     }

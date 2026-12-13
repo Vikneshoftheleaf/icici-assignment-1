@@ -30,6 +30,7 @@
               <div class="message-text">{% if item.role == "assistant" %}{{ item.html|safe }}{% else %}{{ item.text }}{% endif %}</div>
               {% if item.role == "assistant" and item.response_seconds is defined %}
                 <div class="response-time">Response time: {{ "%.1f"|format(item.response_seconds) }} s</div>
+                <button class="copy-response" type="button" aria-label="Copy response text">Copy</button>
               {% endif %}
             </div>
           </article>
@@ -67,6 +68,24 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg>
         </button>
       </form>
+      <p class="model-attribution">Powered by Gemini · {{ answer_model }}</p>
     </main>
+    <div class="source-overlay" id="source-overlay" hidden></div>
+    <aside class="source-panel" id="source-panel" role="dialog" aria-modal="true" aria-labelledby="source-title" aria-hidden="true">
+      <header class="source-panel-header">
+        <div>
+          <span class="source-eyebrow">Factsheet source</span>
+          <h2 id="source-title">Source chunk</h2>
+          <p id="source-meta"></p>
+        </div>
+        <button class="source-close" id="source-close" type="button" aria-label="Close source">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="source-body">
+        <p id="source-error" role="alert" hidden></p>
+        <pre id="source-text"></pre>
+      </div>
+    </aside>
   </body>
 </html>
