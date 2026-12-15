@@ -288,10 +288,10 @@ def test_verified_fallback_uses_shortlist_facts_and_preserves_sip_context():
         profile=profile,
     )
 
-    assert "3-year horizon" in answer
-    assert "₹10,000 per month" in answer
-    assert "minimum first investment ₹500" in answer
-    assert "historical 3-year return 12.50%" in answer
+    assert "3-year time frame" in answer
+    assert "₹10,000" in answer
+    assert "you can start with ₹500" in answer
+    assert "past 3-year result: 12.50% a year" in answer
     assert "[[source:fund-a::performance]]" in answer
 
 
@@ -302,7 +302,7 @@ def test_fallback_summarizes_exit_load_without_copying_contaminated_table_values
     )
 
     assert assistant._exit_load_summary(noisy_exit_load) == (
-        "a graded exit load applies to redemptions within 7 days"
+        "a fee may be charged if you withdraw within 7 days"
     )
     assert assistant._exit_load_summary(
         "NIL if units are redeemed within the limit; 1% in excess within 1 year"
@@ -339,7 +339,7 @@ def test_fallback_uses_latest_evi_zone_for_lumpsum_staging_guidance():
         market_view=market_view,
     )
 
-    assert "latest EVI at 101.4 in the Amber zone" in answer
+    assert "stock prices are in a neutral zone (EVI 101.4 in the Amber zone)" in answer
     assert "equal monthly steps over 3-6 months" in answer
     assert "percentages total 100%" in answer
 

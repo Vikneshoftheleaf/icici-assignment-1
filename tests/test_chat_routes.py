@@ -273,8 +273,10 @@ def test_invalid_rupee_amount_is_replaced_with_safe_message(monkeypatch, tmp_pat
     rendered_html = json.loads(rendered.split("data: ", 1)[1].split("\n\n", 1)[0])
 
     assert "₹5,000,000" not in stream
-    assert "couldn't verify every figure" in rendered_html
+    assert "Here is a simple, checked answer" in rendered_html
     assert "Fund" in rendered_html
+    assert "expense ratio" not in rendered_html
+    assert "NAV" not in rendered_html
 
 
 def test_false_empty_shortlist_claim_is_retried_with_verified_candidates(monkeypatch, tmp_path):
